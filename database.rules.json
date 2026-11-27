@@ -3,7 +3,7 @@
     "rooms": {
       "$code": {
         ".read": "auth != null",
-        ".write": "auth != null && !data.exists()",
+        ".write": "auth != null && ((!data.exists() && newData.exists()) || (auth.uid == data.child('hostId').val() && data.child('status').val() == 'waiting' && !newData.exists()))",
         ".validate": "newData.hasChildren(['code','hostId','status','players','createdAt','mission']) && newData.child('code').val() == $code",
         "status": {
           ".write": "auth != null && auth.uid == root.child('rooms').child($code).child('hostId').val() && newData.val() == 'active' && root.child('rooms').child($code).child('status').val() == 'waiting' && root.child('rooms').child($code).child('players').child('host').child('ready').val() == true && root.child('rooms').child($code).child('players').child('guest').child('ready').val() == true && root.child('rooms').child($code).child('players').child('host').child('connected').val() == true && root.child('rooms').child($code).child('players').child('guest').child('connected').val() == true && root.child('rooms').child($code).child('players').child('host').child('role').val() != root.child('rooms').child($code).child('players').child('guest').child('role').val() && root.child('gameSessions').child($code).exists() && root.child('operatorManuals').child($code).exists() && root.child('hackerIntel').child($code).exists() && ((root.child('gameSessions').child($code).child('operatorId').val() == root.child('rooms').child($code).child('players').child('host').child('id').val() && root.child('rooms').child($code).child('players').child('host').child('role').val() == 'operator' && root.child('gameSessions').child($code).child('hackerId').val() == root.child('rooms').child($code).child('players').child('guest').child('id').val() && root.child('rooms').child($code).child('players').child('guest').child('role').val() == 'hacker') || (root.child('gameSessions').child($code).child('operatorId').val() == root.child('rooms').child($code).child('players').child('guest').child('id').val() && root.child('rooms').child($code).child('players').child('guest').child('role').val() == 'operator' && root.child('gameSessions').child($code).child('hackerId').val() == root.child('rooms').child($code).child('players').child('host').child('id').val() && root.child('rooms').child($code).child('players').child('host').child('role').val() == 'hacker'))"
@@ -14,9 +14,13 @@
           ".validate": "newData.hasChildren(['id','slot','name','ready','connected','joinedAt']) && newData.child('slot').val() == 'host' && newData.child('id').val() == auth.uid && (root.child('rooms').child($code).child('status').val() != 'active' || (newData.child('role').val() == data.child('role').val() && newData.child('ready').val() == data.child('ready').val()))"
           },
           "guest": {
-            ".write": "auth != null && (data.exists() ? auth.uid == data.child('id').val() && auth.uid == newData.child('id').val() : auth.uid == newData.child('id').val() && root.child('rooms').child($code).child('status').val() == 'waiting')",
+            ".write": "auth != null && ((data.exists() && auth.uid == data.child('id').val() && (!newData.exists() || auth.uid == newData.child('id').val()) && root.child('rooms').child($code).child('status').val() == 'waiting') || (data.exists() && auth.uid == root.child('rooms').child($code).child('hostId').val() && root.child('rooms').child($code).child('status').val() == 'waiting' && !newData.exists()) || (!data.exists() && auth.uid == newData.child('id').val() && auth.uid != root.child('rooms').child($code).child('kickedGuestId').val() && root.child('rooms').child($code).child('status').val() == 'waiting'))",
             ".validate": "newData.hasChildren(['id','slot','name','ready','connected','joinedAt']) && newData.child('slot').val() == 'guest' && newData.child('id').val() == auth.uid && (root.child('rooms').child($code).child('status').val() != 'active' || (newData.child('role').val() == data.child('role').val() && newData.child('ready').val() == data.child('ready').val()))"
           }
+        },
+        "kickedGuestId": {
+          ".write": "auth != null && auth.uid == root.child('rooms').child($code).child('hostId').val() && root.child('rooms').child($code).child('status').val() == 'waiting'",
+          ".validate": "newData.isString() && newData.val() == root.child('rooms').child($code).child('players').child('guest').child('id').val()"
         }
       }
     },

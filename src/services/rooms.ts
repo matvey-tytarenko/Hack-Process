@@ -1,4 +1,4 @@
-import { onDisconnect, onValue, ref, runTransaction, update, type Unsubscribe } from 'firebase/database'
+import { get, onDisconnect, onValue, ref, remove, runTransaction, set, update, type Unsubscribe } from 'firebase/database'
 import { database } from './firebase'
 import type { Player, Role, Room } from '../types/game'
 export class RoomError extends Error {}
@@ -15,11 +15,27 @@ export async function createRoom(code: string, player: Player): Promise<void> {
   if (!result.committed || result.snapshot.val()?.hostId !== player.id) throw new RoomError('Не удалось создать комнату. Попробуйте ещё раз.')
 }
 export async function joinRoom(code: string, player: Player) {
+  const kickedGuest = await get(ref(db(), `rooms/${code}/kickedGuestId`))
+  if (kickedGuest.val() === player.id) throw new RoomError('Создатель удалил вас из этой комнаты.')
   const result = await runTransaction(ref(db(), `rooms/${code}/players/guest`), guest => {
     if (guest || player.slot !== 'guest') return
     return player
   })
   if (!result.committed) throw new RoomError('Комната не найдена, уже запущена или заполнена.')
+}
+export async function kickGuest(code: string, hostId: string, guestId: string) {
+  if (!hostId || !guestId) throw new RoomError('Не удалось определить игрока для удаления.')
+  await set(ref(db(), `rooms/${code}/kickedGuestId`), guestId)
+  const result = await runTransaction(ref(db(), `rooms/${code}/players/guest`), guest => guest?.id === guestId ? null : undefined)
+  if (result.snapshot.val()?.id === guestId) throw new RoomError('Не удалось удалить игрока из комнаты.')
+}
+export async function leaveLobby(code: string, slot: 'host' | 'guest', playerId: string) {
+  if (!playerId) return
+  if (slot === 'host') {
+    await remove(roomRef(code))
+    return
+  }
+  await runTransaction(ref(db(), `rooms/${code}/players/guest`), guest => guest?.id === playerId ? null : undefined)
 }
 export async function watchRoom(code: string, playerId: string, onRoom: (room: Room | null) => void, onError: (message: string) => void): Promise<Unsubscribe> {
   const r = roomRef(code)
