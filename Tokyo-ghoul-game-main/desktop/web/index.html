@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ночной гуль</title>
+<link rel="icon" href="assets/icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#090b12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ночной гуль">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik+Wet+Paint&family=Unbounded:wght@500;700;900&family=Golos+Text:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Игровое поле"></canvas>
+
+<div id="hud" hidden>
+  <div class="hud-left">
+    <div class="score"><span class="lbl" id="scoreLbl">Очки</span><b id="scoreVal">0</b><small id="scoreMax">/ 100</small></div>
+    <div class="bar ult" id="ultWrap"><i id="ultFill"></i><span id="ultLabel">Ульта</span></div>
+    <div class="bar pow" id="powWrap"><i id="powFill"></i><span id="powLabel">Сила</span></div>
+    <ul class="skills" id="skillList">
+      <li id="sk_shot"><kbd>Q</kbd><span></span><em></em></li>
+      <li id="sk_leap"><kbd>R</kbd><span></span><em></em></li>
+      <li id="sk_spin"><kbd>F</kbd><span></span><em></em></li>
+    </ul>
+    <div class="bar hp" id="hpWrap" hidden><i id="hpFill"></i><span id="hpLabel">HP</span></div>
+    <div class="wave" id="waveLabel" hidden></div>
+    <ul class="buffs" id="buffList"></ul>
+  </div>
+  <button class="pause-btn" id="pauseBtn" aria-label="Pause">II</button>
+  <button class="pause-btn fs-btn" id="fsHudBtn" type="button" aria-label="Fullscreen">⛶</button>
+  <div class="boss" id="bossWrap" hidden>
+    <div class="name" id="bossName">Цукияма</div>
+    <div class="bar"><i id="bossFill"></i></div>
+  </div>
+</div>
+
+<div id="qte" class="qte" hidden>
+  <div class="qte-card">
+    <p id="qteText"></p>
+    <div class="qte-keys" id="qteKeys"></div>
+    <div class="qte-bar"><i id="qteFill"></i></div>
+    <div class="qte-timer"><i id="qteTimer"></i></div>
+    <p class="qte-hint" id="qteHint"></p>
+    <div class="qte-pad" id="qtePad">
+      <button type="button" data-q="up">↑</button><button type="button" data-q="left">←</button><button type="button" data-q="mash" class="m">!</button><button type="button" data-q="right">→</button><button type="button" data-q="down">↓</button>
+    </div>
+  </div>
+</div>
+<div id="achToast" class="ach-toast" aria-live="polite"><span id="achToastIcon"></span><div><small data-i18n="achGot">Достижение!</small><b id="achToastName"></b></div></div>
+
+<div id="p2Hud" class="p2-hud" hidden>
+  <b id="p2HudName"></b>
+  <div class="bar hp"><i id="p2HpFill"></i><span id="p2HpLbl"></span></div>
+  <div class="bar ult" id="p2UltWrap"><i id="p2UltFill"></i><span id="p2UltLbl"></span></div>
+  <div class="bar pow"><i id="p2PowFill"></i><span id="p2PowLbl"></span></div>
+  <small id="p2Sk"></small>
+</div>
+
+<div id="padAsk" class="qte pad-ask" hidden role="dialog" aria-modal="true" aria-labelledby="padAskTitle">
+  <div class="qte-card">
+    <p class="eyebrow" id="padAskName"></p>
+    <h2 id="padAskTitle" data-i18n="padAskTitle">Это второй игрок?</h2>
+    <p class="char-info" data-i18n="padAskSub">Второй игрок играет на этом же экране своим геймпадом.</p>
+    <div class="actions">
+      <button class="btn ghost" id="padAskMe" type="button" data-i18n="padAskMe">Нет, это я</button>
+      <button class="btn ghost" id="padAskP2" type="button" data-i18n="padAskP2">Да, второй игрок</button>
+    </div>
+    <p class="qte-hint" id="padAskHint"></p>
+  </div>
+</div>
+
+<div id="iosFs" class="qte pad-ask ios-fs" hidden role="dialog" aria-modal="true" aria-labelledby="iosFsTitle">
+  <div class="qte-card">
+    <h2 id="iosFsTitle" data-i18n="iosFsTitle">Во весь экран на iPhone</h2>
+    <p class="char-info" data-i18n="iosFsWhy">Safari на iPhone не разворачивает сайты на весь экран. Но игру можно поставить на экран «Домой» — тогда она открывается как приложение, без панелей Safari.</p>
+    <ol class="ios-steps">
+      <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></span><span data-i18n="iosFs1">Нажми «Поделиться» — внизу в Safari (в Chrome — справа в адресной строке).</span></li>
+      <li><span class="ios-ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span><span data-i18n="iosFs2">Пролистай вниз и выбери «На экран „Домой“», потом «Добавить».</span></li>
+      <li><span class="ios-ico"><img src="assets/icons/icon-192.png" alt="" width="22" height="22"></span><span data-i18n="iosFs3">Запускай игру с новой иконки на экране — она откроется во весь экран.</span></li>
+    </ol>
+    <p class="char-info ios-warn" data-i18n="iosFsWarn">Иконка может начать с нуля: прогресс там хранится отдельно от Safari. Если войти в тот же Google-аккаунт, он подтянется.</p>
+    <div class="actions"><button class="btn" id="iosFsOk" type="button" data-i18n="iosFsOk">Понятно</button></div>
+  </div>
+</div>
+
+<div id="banner"><div id="b1"></div><div id="b2"></div></div>
+
+<div id="touch" hidden>
+  <div id="stickZone"></div>
+  <div id="lookZone"></div>
+  <div id="stick" hidden><div id="stickKnob"></div></div>
+  <div class="tbtns">
+    <button class="tb" id="bUlt" data-i18n="bUlt">Ульта</button>
+    <button class="tb" id="bDash" data-i18n="bDash">Рывок</button>
+    <button class="tb" id="bAtk" data-i18n="bAtk">Удар</button>
+    <button class="tb sk" id="bShot"></button>
+    <button class="tb sk" id="bLeap"></button>
+    <button class="tb sk" id="bSpin"></button>
+  </div>
+</div>
+
+<div class="top-right" id="lang">
+  <div class="lang" role="group" aria-label="Language">
+    <button id="langRu" aria-pressed="true">RU</button>
+    <button id="langEn" aria-pressed="false">EN</button>
+  </div>
+  <button class="gear-btn" id="settingsBtn" type="button" aria-label="Настройки" title="Настройки">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+</div>
+
+<section class="screen" id="scrName">
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="eyebrow">Демо-версия</div>
+    <h1 class="title" data-i18n="title">Ночной гуль</h1>
+    <form class="nick-form" id="nickForm" novalidate>
+      <label class="h2" for="nickInput" data-i18n="nickLabel">Введи свой ник</label>
+      <input id="nickInput" name="nick" type="text" maxlength="16" autocomplete="nickname" autocapitalize="off" spellcheck="false" required>
+      <p class="nick-hint" id="nickHint" data-i18n="nickHint"></p>
+      <div class="actions"><button class="btn" type="submit" data-i18n="nickGo">Дальше</button></div>
+    </form>
+    <div class="auth-box" id="authBox">
+      <div class="auth-or"><span data-i18n="authOr">или</span></div>
+      <button class="btn google-btn" id="googleBtn" type="button" data-i18n="authGoogle">Войти через Google</button>
+      <p class="nick-hint" id="authNote" data-i18n="authNote"></p>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrDevice" hidden>
+  <div class="card">
+    <div class="eyebrow" data-i18n="eyebrow">Демо-версия</div>
+    <h1 class="title" data-i18n="title">Ночной гуль</h1>
+    <p class="lead" data-i18n="tagline"></p>
+    <h2 class="h2" data-i18n="chooseDevice"></h2>
+    <div class="devices">
+      <button class="device" data-device="pc" id="devPc">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="38" height="25" rx="3"/><path d="M18 41h12M24 33v8"/></svg>
+        <b data-i18n="pc"></b><span data-i18n="pcSub"></span><em class="last" data-i18n="lastChoice" hidden></em>
+      </button>
+      <button class="device" data-device="phone" id="devPhone">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="4" width="20" height="40" rx="4"/><path d="M21 38h6"/></svg>
+        <b data-i18n="phone"></b><span data-i18n="phoneSub"></span><em class="last" data-i18n="lastChoice" hidden></em>
+      </button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrMenu" hidden>
+  <div class="card">
+    <div class="menu-top"><span class="eyebrow" id="menuDevice"></span><span class="menu-links"><button class="link-btn" id="accountBtn" type="button" hidden></button><button class="link-btn" id="achBtn" type="button" data-i18n="achLink">Достижения</button></span></div>
+    <h1 class="title" data-i18n="title">Ночной гуль</h1>
+    <div class="prof-bar" id="profBar">
+      <span class="prof-nick" id="profNick"></span>
+      <span class="prof-stat" title="Трофеи">🏆 <b id="profTr">0</b></span>
+      <span class="prof-stat" title="RC-клетки">🧬 <b id="profRc">0</b></span>
+      <button class="btn ghost sm road-btn" id="roadBtn" type="button"><span data-i18n="roadBtn">Путь трофеев</span><i class="dot" id="roadDot" hidden></i></button>
+    </div>
+    <div class="panel">
+      <div class="char-head"><h3 data-i18n="charTitle"></h3>
+        <div class="fac-tabs" id="facTabs" role="tablist">
+          <button type="button" role="tab" id="facGhoul" data-fac="ghoul" data-i18n="fac_ghoul">Гули</button>
+          <button type="button" role="tab" id="facCcg" data-fac="ccg" data-i18n="fac_ccg">CCG</button>
+        </div>
+      </div>
+      <p class="fac-note" id="facNote"></p>
+      <div class="chars" id="charList" role="radiogroup"></div>
+      <p class="char-info" id="charInfo"></p>
+      <div class="char-prog" id="charProg"></div>
+    </div>
+    <div class="panel p2-panel" id="p2Box" hidden>
+      <div class="char-head"><h3 data-i18n="p2Title">Игрок 2 — на этом экране</h3><button class="link-btn" id="p2Remove" type="button" data-i18n="p2Remove">Убрать</button></div>
+      <p class="fac-note" id="p2Pad"></p>
+      <div class="p2-chars" id="p2Chars"></div>
+      <p class="char-info" id="p2Hint"></p>
+    </div>
+    <div class="panel">
+      <h3 data-i18n="modeTitle">Режим</h3>
+      <div class="modes" id="modeList" role="radiogroup"></div>
+    </div>
+    <div class="panel">
+      <h3 data-i18n="diffTitle">Сложность</h3>
+      <div class="diffs" id="diffList" role="radiogroup"></div>
+      <p class="char-info" id="diffInfo"></p>
+    </div>
+    <p class="demo" id="fsNote" hidden></p>
+    <div class="actions">
+      <button class="btn" id="playBtn" data-i18n="play">Играть</button>
+      <button class="btn ghost" id="onlineBtn" data-i18n="onlineBtn">Играть с другом</button>
+      <a class="btn ghost dl-btn" id="downloadBtn" href="download/NightGhoul.exe" download="NightGhoul.exe" data-i18n="downloadBtn">Скачать игру для ПК (.exe)</a>
+    </div>
+    <div class="cols">
+      <div class="panel"><h3 data-i18n="rulesTitle"></h3><ul class="list rules" id="rulesList"></ul></div>
+      <div class="panel"><h3 data-i18n="controlsTitle"></h3><ul class="list ctrls" id="ctrlList"></ul></div>
+    </div>
+    <p class="rotate-hint" data-i18n="rotate"></p>
+  </div>
+</section>
+
+<section class="screen" id="scrOnline" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="onlineEyebrow">Кооп по сети</div>
+    <h1 class="title sm" data-i18n="onlineTitle">Онлайн с другом</h1>
+    <p class="lead" data-i18n="onlineLead"></p>
+    <div class="panel">
+      <h3 data-i18n="hostTitle">Создать комнату</h3>
+      <div class="actions"><button class="btn" id="hostBtn" type="button">Создать комнату</button></div>
+      <div class="room-code" id="roomCode" hidden></div>
+      <p class="net-status" id="hostStatus" aria-live="polite"></p>
+      <div class="actions">
+        <button class="btn" id="startCoopBtn" type="button" data-i18n="startCoop" hidden>Начать кооп</button>
+        <button class="btn" id="startPvpBtn" type="button" data-i18n="startPvp" hidden>Начать PvP</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h3 data-i18n="joinTitle">Войти по коду</h3>
+      <form class="join-row" id="joinForm" novalidate>
+        <label class="visually-hidden" for="joinInput" data-i18n="joinTitle">Войти по коду</label>
+        <input id="joinInput" name="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE">
+        <button class="btn" id="joinBtn" type="submit" data-i18n="joinBtn">Войти</button>
+      </form>
+      <p class="net-status" id="joinStatus" aria-live="polite"></p>
+    </div>
+    <div class="actions"><button class="btn ghost" id="onlineBackBtn" type="button" data-i18n="back">Назад</button></div>
+  </div>
+</section>
+
+<section class="screen" id="scrPvp" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="pvpEyebrow">PvP · до 3 побед</div>
+    <h1 class="title sm" id="pvpTitle">Победа!</h1>
+    <div class="final"><span data-i18n="pvpScore">Счёт</span><b id="pvpScore">3 : 1</b></div>
+    <p class="lead" id="pvpSub"></p>
+    <p class="tr-res" id="pvpTr" hidden></p>
+    <div class="actions">
+      <button class="btn" id="rematchBtn" type="button" data-i18n="rematch">Реванш</button>
+      <p class="net-status" id="pvpWait" data-i18n="waitHost" hidden></p>
+      <button class="btn ghost" id="pvpMenuBtn" type="button" data-i18n="menu">В меню</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrSettings" hidden>
+  <div class="card">
+    <h1 class="title sm" data-i18n="setTitle">Настройки</h1>
+    <div class="fac-tabs set-tabs" id="setTabs" role="tablist">
+      <button type="button" role="tab" data-tab="gen" aria-selected="true" data-i18n="setTabGen">Общие</button>
+      <button type="button" role="tab" data-tab="keys" aria-selected="false" data-i18n="setTabKeys">Клавиатура</button>
+      <button type="button" role="tab" data-tab="pad" aria-selected="false" data-i18n="setTabPad">Геймпад</button>
+    </div>
+
+    <div class="set-panel" data-tab="gen">
+      <div class="panel">
+        <h3 data-i18n="setSound">Звук</h3>
+        <label class="set-row"><span data-i18n="setSoundOn">Звук включён</span><input type="checkbox" id="set_muted"></label>
+        <label class="set-row"><span data-i18n="setMusic">Музыка</span><input type="range" id="set_music" min="0" max="1" step="0.05"><output id="set_music_v"></output></label>
+        <label class="set-row"><span data-i18n="setSfx">Крики и эффекты</span><input type="range" id="set_sfx" min="0" max="1" step="0.05"><output id="set_sfx_v"></output></label>
+      </div>
+      <div class="panel">
+        <h3 data-i18n="setScreen">Экран</h3>
+        <div class="set-row"><span data-i18n="setLang">Язык</span><span class="seg"><button type="button" id="setLangRu">RU</button><button type="button" id="setLangEn">EN</button></span></div>
+        <div class="set-btns">
+          <button class="btn ghost" id="viewBtn" type="button"></button>
+          <button class="btn ghost" id="gfxBtn" type="button"></button>
+          <button class="btn ghost" id="fsBtn" type="button"></button>
+        </div>
+        <label class="set-row"><span data-i18n="setShake">Тряска экрана</span><input type="checkbox" id="set_shake"></label>
+        <label class="set-row"><span data-i18n="setDmg">Цифры урона</span><input type="checkbox" id="set_dmgNums"></label>
+        <label class="set-row"><span data-i18n="setMinimap">Мини-карта (от первого лица)</span><input type="checkbox" id="set_minimap"></label>
+      </div>
+      <div class="panel">
+        <h3 data-i18n="setAim">Прицел и поворот</h3>
+        <label class="set-row"><span data-i18n="setAssist">Доводка прицела от первого лица</span><input type="checkbox" id="set_assist"></label>
+        <label class="set-row"><span data-i18n="setMouse">Чувствительность мыши</span><input type="range" id="set_mouse" min="0.3" max="3" step="0.1"><output id="set_mouse_v"></output></label>
+        <label class="set-row"><span data-i18n="setTouch">Чувствительность пальца</span><input type="range" id="set_touch" min="0.3" max="3" step="0.1"><output id="set_touch_v"></output></label>
+      </div>
+
+      <div class="panel" id="setProfile">
+        <h3 data-i18n="setProfile">Профиль</h3>
+        <div class="set-btns">
+          <button class="btn ghost" id="changeNickBtn" type="button"></button>
+          <button class="btn ghost" id="changeDevBtn" type="button" data-i18n="changeDevice"></button>
+        </div>
+      </div>
+      <div class="panel danger-panel" id="setDanger">
+        <h3 data-i18n="setDanger">Опасно</h3>
+        <p class="char-info" data-i18n="setDangerHint">Сотрёт открытых персонажей, пройденные главы, рекорд и достижения. Отменить нельзя.</p>
+        <div class="set-btns"><button class="btn danger" id="resetBtn" type="button" data-i18n="resetLink">Сбросить прогресс</button></div>
+      </div>
+      <p class="char-info" id="setMenuOnly" data-i18n="setMenuOnly" hidden>Профиль и сброс прогресса — в настройках из главного меню.</p>
+    </div>
+
+    <div class="set-panel" data-tab="keys" hidden>
+      <p class="char-info" data-i18n="bindHint">Нажми на кнопку и затем на нужную клавишу. Esc — отмена, Backspace — убрать.</p>
+      <div class="bind-list" id="keyList"></div>
+      <div class="actions"><button class="btn ghost" id="keysReset" type="button" data-i18n="bindReset">Вернуть как было</button></div>
+    </div>
+
+    <div class="set-panel" data-tab="pad" hidden>
+      <p class="pad-status" id="padStatus"></p>
+      <p class="char-info" id="padHintTxt"></p>
+      <div class="actions"><button class="btn ghost" id="padReask" type="button" data-i18n="padReask" hidden>Спросить заново, кто чей геймпад</button></div>
+      <label class="set-row"><span data-i18n="setPadSens">Чувствительность правого стика</span><input type="range" id="set_pad" min="0.3" max="3" step="0.1"><output id="set_pad_v"></output></label>
+      <label class="set-row"><span data-i18n="setRumble">Вибрация</span><input type="checkbox" id="set_rumble"></label>
+      <div class="bind-list" id="padList"></div>
+      <div class="actions"><button class="btn ghost" id="padReset" type="button" data-i18n="bindReset">Вернуть как было</button></div>
+    </div>
+
+    <div class="actions"><button class="btn" id="setBackBtn" type="button" data-i18n="setBack">Готово</button></div>
+  </div>
+</section>
+
+<section class="screen" id="scrRoad" hidden>
+  <div class="card">
+    <div class="eyebrow"><span data-i18n="roadTotalLbl">Всего трофеев</span>: 🏆 <b id="roadTotal">0</b> · 🧬 <b id="roadRc">0</b></div>
+    <h1 class="title sm" data-i18n="roadTitle">Путь трофеев</h1>
+    <div class="road-bar"><i id="roadFill"></i></div>
+    <p class="char-info" id="roadNext"></p>
+    <ol class="road-list" id="roadList"></ol>
+    <div class="cols">
+      <div class="panel"><h3 data-i18n="roadFramesT">Рамка ника</h3><div class="cos-list" id="frameList"></div></div>
+      <div class="panel"><h3 data-i18n="roadSkinsT">Цвет кагуне</h3><div class="cos-list" id="skinList"></div></div>
+    </div>
+    <p class="char-info" data-i18n="roadHint">Трофеи дают за победы, в бесконечном — за то, как далеко прошёл. Проиграл — немного трофеев уходит, на высоких рангах больше. Полученные награды остаются навсегда.</p>
+    <div class="actions"><button class="btn ghost" id="roadBackBtn" type="button" data-i18n="menu">В меню</button></div>
+  </div>
+</section>
+
+<section class="screen" id="scrAch" hidden>
+  <div class="card">
+    <div class="eyebrow" id="achCount"></div>
+    <h1 class="title sm" data-i18n="achTitle">Достижения</h1>
+    <ul class="ach-list" id="achList"></ul>
+    <div class="actions"><button class="btn ghost" id="achBackBtn" type="button" data-i18n="menu">В меню</button></div>
+  </div>
+</section>
+
+<section class="screen" id="scrPause" hidden>
+  <div class="card narrow">
+    <h1 class="title sm" data-i18n="pause">Пауза</h1>
+    <div class="actions">
+      <button class="btn" id="resumeBtn" data-i18n="resume"></button>
+      <button class="btn ghost" id="pauseMenuBtn" data-i18n="menu"></button>
+      <button class="btn ghost" id="muteBtn">Звук: вкл</button>
+      <button class="btn ghost" id="pauseViewBtn" type="button"></button>
+      <button class="btn ghost" id="pauseGfxBtn" type="button"></button>
+      <button class="btn ghost" id="pauseFsBtn" type="button"></button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrReset" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="resetEyebrow">Прогресс</div>
+    <h1 class="title sm" data-i18n="resetTitle">Начать с нуля?</h1>
+    <p class="lead" data-i18n="resetText"></p>
+    <p class="net-status" id="resetStatus" aria-live="polite"></p>
+    <div class="actions">
+      <button class="btn" id="resetYesBtn" type="button" data-i18n="resetYes">Да, сбросить</button>
+      <button class="btn ghost" id="resetNoBtn" type="button" data-i18n="resetNo">Отмена</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrStory" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" id="storyEyebrow"></div>
+    <h1 class="title sm" id="storyTitle"></h1>
+    <p class="lead" id="storyDesc"></p>
+    <div class="actions">
+      <button class="btn" id="storyGoBtn" type="button" data-i18n="storyStart">Начать</button>
+      <button class="btn ghost" id="storyBackBtn" type="button" data-i18n="menu">В меню</button>
+    </div>
+  </div>
+</section>
+
+<section class="cut" id="scrCut" hidden>
+  <canvas id="cutCv"></canvas>
+  <button class="cut-skip" id="cutSkip" type="button" data-i18n="cutSkip">Пропустить</button>
+  <div class="cut-box" id="cutBox">
+    <b id="cutWho"></b>
+    <p id="cutText"></p>
+    <span class="cut-hint" id="cutHint" data-i18n="cutHint">Нажми, чтобы продолжить</span>
+  </div>
+  <div class="cut-choice" id="cutChoice" hidden>
+    <button class="btn" id="cutChA" type="button"></button>
+    <button class="btn ghost" id="cutChB" type="button"></button>
+  </div>
+  <div class="cut-wait" id="cutWait" hidden data-i18n="cutWait">Ждём друга…</div>
+</section>
+
+<section class="screen" id="scrLevel" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="lvEyebrow">Босс повержен</div>
+    <h1 class="title sm" id="lvTitle">Уровень пройден!</h1>
+    <div class="final"><span data-i18n="statScore"></span><b id="lvScore">0</b></div>
+    <dl class="stats">
+      <div><dt data-i18n="statKills"></dt><dd id="lvKills">0</dd></div>
+      <div><dt data-i18n="statTime"></dt><dd id="lvTime">0:00</dd></div>
+    </dl>
+    <div class="story" id="lvStory" hidden></div>
+    <p class="tr-res" id="lvTr" hidden></p>
+    <p class="demo" id="lvUnlock" hidden></p>
+    <div class="actions">
+      <button class="btn" id="lvNextBtn" type="button">Следующий уровень</button>
+      <p class="net-status" id="lvWait" data-i18n="waitHost" hidden></p>
+      <button class="btn ghost" id="lvMenuBtn" type="button" data-i18n="menu">В меню</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrLose" hidden>
+  <div class="card narrow">
+    <div class="eyebrow" data-i18n="gameOver"></div>
+    <h1 class="title sm" data-i18n="loseTitle">Тебя съели</h1>
+    <p class="lead" id="loseSub"></p>
+    <div class="final"><span data-i18n="statScore"></span><b id="loseScore">0</b><em id="newRecord" data-i18n="newRecord" hidden></em></div>
+    <dl class="stats">
+      <div><dt data-i18n="statBest"></dt><dd id="loseBest">0</dd></div>
+      <div><dt data-i18n="statKills"></dt><dd id="loseKills">0</dd></div>
+      <div><dt data-i18n="statWave"></dt><dd id="loseWave">—</dd></div>
+      <div><dt data-i18n="statTime"></dt><dd id="loseTime">0:00</dd></div>
+    </dl>
+    <p class="tr-res" id="loseTr" hidden></p>
+    <p class="demo" id="unlockNote" hidden></p>
+    <div class="actions">
+      <button class="btn" id="ckptBtn" type="button" data-i18n="ckptBtn" hidden>С босса</button>
+      <button class="btn" id="retryBtn" data-i18n="retry"></button>
+      <p class="net-status" id="waitHostNote" data-i18n="waitHost" hidden></p>
+      <button class="btn ghost" id="loseMenuBtn" data-i18n="menu"></button>
+    </div>
+    <div class="panel board" id="boardPanel">
+      <h3 data-i18n="boardTitle">Лидерборд</h3>
+      <ol class="board-list" id="boardList"></ol>
+      <p class="board-note" id="boardNote"></p>
+    </div>
+  </div>
+</section>
+
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="/eel.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/story.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/config.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

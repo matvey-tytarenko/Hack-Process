@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists()",
+        ".validate": "newData.hasChildren(['code','hostId','status','players','createdAt','mission']) && newData.child('code').val() == $code",
+        "status": {
+          ".write": "auth != null && auth.uid == root.child('rooms').child($code).child('hostId').val() && newData.val() == 'active' && root.child('rooms').child($code).child('players').child('host').child('ready').val() == true && root.child('rooms').child($code).child('players').child('guest').child('ready').val() == true && root.child('rooms').child($code).child('players').child('host').child('connected').val() == true && root.child('rooms').child($code).child('players').child('guest').child('connected').val() == true && root.child('rooms').child($code).child('players').child('host').child('role').val() != root.child('rooms').child($code).child('players').child('guest').child('role').val()"
+        },
+        "players": {
+          "host": {
+            ".write": "auth != null && auth.uid == root.child('rooms').child($code).child('hostId').val() && auth.uid == newData.child('id').val()",
+            ".validate": "newData.hasChildren(['id','slot','name','ready','connected','joinedAt']) && newData.child('slot').val() == 'host' && newData.child('id').val() == auth.uid"
+          },
+          "guest": {
+            ".write": "auth != null && (data.exists() ? auth.uid == data.child('id').val() && auth.uid == newData.child('id').val() : auth.uid == newData.child('id').val() && root.child('rooms').child($code).child('status').val() == 'waiting')",
+            ".validate": "newData.hasChildren(['id','slot','name','ready','connected','joinedAt']) && newData.child('slot').val() == 'guest' && newData.child('id').val() == auth.uid"
+          }
+        }
+      }
+    }
+  }
+}
