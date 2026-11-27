@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app'
-import { getAuth, GoogleAuthProvider, signInAnonymously, signInWithPopup, signOut } from 'firebase/auth'
+import { getAuth, GoogleAuthProvider, signInAnonymously, signInWithPopup, signInWithRedirect, signOut, type User } from 'firebase/auth'
 import { getDatabase } from 'firebase/database'
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -15,20 +15,22 @@ const app = firebaseConfigured ? (getApps().length ? getApps()[0] : initializeAp
 // include the instance's region and must be copied from the Firebase console.
 export const database = app && config.databaseURL ? getDatabase(app, config.databaseURL) : null
 export const auth = app ? getAuth(app) : null
-export async function signInWithGoogle() {
+export async function signInWithGoogle(): Promise<User | null> {
   if (!auth) throw new Error('Firebase не настроен. Добавьте параметры в .env.local.')
+  const provider = new GoogleAuthProvider()
   try {
-    return (await signInWithPopup(auth, new GoogleAuthProvider())).user
+    return (await signInWithPopup(auth, provider)).user
   } catch (error) {
     const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+    if (code === 'auth/popup-blocked') {
+      await signInWithRedirect(auth, provider)
+      return null
+    }
     if (code === 'auth/operation-not-allowed') {
       throw new Error('В Firebase не включён вход через Google. Открой Authentication → Sign-in method → Google и включи провайдер.')
     }
     if (code === 'auth/unauthorized-domain') {
       throw new Error('Адрес сайта не разрешён в Firebase Authentication → Settings → Authorized domains.')
-    }
-    if (code === 'auth/popup-blocked') {
-      throw new Error('Браузер заблокировал окно Google. Разреши всплывающие окна для этого сайта и попробуй снова.')
     }
     throw error
   }

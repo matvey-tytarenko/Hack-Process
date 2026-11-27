@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, type User } from 'firebase/auth'
-import { createRoom, joinRoom, kickGuest, leaveLobby, makeCode, makePlayerId, RoomError, setPlayerField, startRoom, watchRoom } from './services/rooms'
+import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
+import { createRoom, joinRoom, kickGuest, leaveLobby, makeCode, makePlayerId, RoomError, setPlayerField, startRoom, updateRoomMission, watchRoom } from './services/rooms'
 import { auth, ensureIdentity, firebaseConfigured, realtimeDatabaseConfigured, signInWithGoogle, signOutUser } from './services/firebase'
-import { createMission, prepareMission } from './services/mission'
+import { createMission, missionTitle, prepareMission } from './services/mission'
 import OperatorView from './pages/OperatorPage'
 import HackerView from './pages/HackerPage'
-import type { HackerIntel, MissionManual, MissionState, Player, Role, Room, Screen } from './types/game'
+import type { HackerIntel, MissionLevel, MissionManual, MissionState, Player, Role, Room, Screen } from './types/game'
 
 const localUid = makePlayerId()
 const nick = `GHOST_${Math.floor(10 + Math.random() * 90)}`
@@ -38,6 +38,16 @@ export default function App() {
       setAccount(user)
       if (user) setUid(user.uid)
     })
+  }, [])
+
+  useEffect(() => {
+    if (!auth) return
+    void getRedirectResult(auth).then(result => {
+      if (result) {
+        setAccount(result.user); setUid(result.user.uid)
+        setMessage('Вход через Google выполнен.')
+      }
+    }).catch(error => setMessage(errorText(error)))
   }, [])
 
   useEffect(() => {
@@ -75,6 +85,7 @@ export default function App() {
     setBusy(true); setMessage('')
     try {
       const user = await signInWithGoogle()
+      if (!user) { setMessage('Открываем страницу входа Google…'); return }
       setAccount(user); setUid(user.uid)
       setMessage('Вход выполнен. Теперь можно создать комнату или подключиться по коду.')
     } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
@@ -150,6 +161,26 @@ export default function App() {
       await startRoom(room.code, uid)
     } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
   }
+  async function advanceMission(current: MissionState) {
+    if (!room || room.hostId !== uid || current.result !== 'success' || current.level >= 4) return
+    const operator = players.find(player => player.role === 'operator')
+    const hackerPlayer = players.find(player => player.role === 'hacker')
+    if (!operator || !hackerPlayer) { setMessage('Не найдены оба игрока для следующего уровня.'); return }
+    const nextLevel = (current.level + 1) as MissionLevel
+    const timerMode = current.timerEnabled === false ? 'untimed' : current.deadline - current.startedAt > 180_000 ? 'extended' : 'standard'
+    const next = createMission(operator.id, hackerPlayer.id, timerMode, nextLevel)
+    setBusy(true); setMessage('')
+    try {
+      if (room.code === 'LOCAL') {
+        setDemoMission(next.state); setDemoManual(next.manual); setDemoIntel(next.intel)
+        setRoom({ ...room, mission: missionTitle(nextLevel) })
+      } else {
+        await updateRoomMission(room.code, missionTitle(nextLevel))
+        await prepareMission(room.code, next.manual, next.state, next.intel)
+        setDemoMission(next.state); setDemoManual(next.manual); setDemoIntel(next.intel)
+      }
+    } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
+  }
   async function back() {
     const leavingRoom = room
     const leavingPlayer = me
@@ -173,16 +204,17 @@ export default function App() {
     <main>
       {screen === 'menu' && <section className="home">
         <div className="hero"><div className="eyebrow"><span className="pulse"/> COOPERATIVE INTRUSION SIMULATOR <span className="eyebrow-line"/></div><h1>HACK<span>//</span><br/>PROTOCOL<span className="cursor">_</span></h1><p className="hero-copy">Два терминала. Две версии правды.<br/>Один шанс удержать систему.</p><div className="hero-bottom"><span className="coordinates">NODE 48.8566° N&nbsp; 2.3522° E</span><span className="coordinate-line"/><span className="coordinate-status">ENCRYPTED / AES-256</span></div><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="crosshair">+</div></div>
-        <div className="menu-panel"><div className="panel-heading"><div><span className="section-kicker">// SESSION CONTROL</span><h2>Новая сессия</h2></div><span className="panel-number">01 / 04</span></div><div className="account-panel">{account && !account.isAnonymous ? <><div className="account-info"><span className="account-indicator"/><span><b>АККАУНТ ПОДКЛЮЧЁН</b><small>{account.displayName || account.email}</small></span></div><button className="account-button" disabled={busy} onClick={() => void logout()}>Выйти</button></> : <><button className="google-button" disabled={busy || !firebaseConfigured} onClick={() => void loginGoogle()}><span className="google-mark">G</span>{busy ? 'Подключение…' : 'Войти через Google'}</button><small className="account-hint">При первом входе аккаунт создастся автоматически.</small></>}</div><button className="primary-action" disabled={busy} onClick={create}><span className="action-symbol">＋</span><span><b>Создать комнату</b><small>Сгенерировать код приглашения</small></span><span className="arrow">↗</span></button><div className="join-block"><label htmlFor="room-code">ПОДКЛЮЧИТЬСЯ К УЗЛУ</label><div className="join-row"><input id="room-code" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase().slice(0, 5))} placeholder="ВВЕДИТЕ КОД" maxLength={5}/><button disabled={busy} onClick={join}>Войти <span>→</span></button></div></div><div className="menu-links"><button onClick={() => setShowSettings(true)}>Настройки <span>↗</span></button><button onClick={() => setMessage('HACK//PROTOCOL — кооперативный прототип. Operator читает документацию, Hacker управляет терминалом.')}>О проекте <span>↗</span></button></div><div className="panel-footer"><span>ОЖИДАНИЕ ОПЕРАТОРА</span><span className="footer-bars">▂ ▄ ▆ ▄ ▂</span></div></div>
+        <div className="menu-panel"><div className="panel-heading"><div><span className="section-kicker">// SESSION CONTROL</span><h2>Новая сессия</h2></div><span className="panel-number">01 / 04</span></div><div className="account-panel">{account && !account.isAnonymous ? <><div className="account-info"><span className="account-indicator"/><span><b>АККАУНТ ПОДКЛЮЧЁН</b><small>{account.displayName || account.email}</small></span></div><button className="account-button" disabled={busy} onClick={() => void logout()}>Выйти</button></> : <><button className="google-button" disabled={busy || !firebaseConfigured} onClick={() => void loginGoogle()}><span className="google-mark">G</span>{busy ? 'Подключение…' : 'Войти через Google'}</button><small className="account-hint">При первом входе аккаунт создастся автоматически. Если popup не откроется, Google продолжит вход на этой странице.</small></>}</div><button className="primary-action" disabled={busy} onClick={create}><span className="action-symbol">＋</span><span><b>Создать комнату</b><small>Сгенерировать код приглашения</small></span><span className="arrow">↗</span></button><div className="join-block"><label htmlFor="room-code">ПОДКЛЮЧИТЬСЯ К УЗЛУ</label><div className="join-row"><input id="room-code" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase().slice(0, 5))} placeholder="ВВЕДИТЕ КОД" maxLength={5}/><button disabled={busy} onClick={join}>Войти <span>→</span></button></div></div><div className="menu-links"><button onClick={() => setShowSettings(true)}>Настройки <span>↗</span></button><button onClick={() => setMessage('HACK//PROTOCOL — кооперативный прототип. Operator читает документацию, Hacker управляет терминалом.')}>О проекте <span>↗</span></button></div><div className="panel-footer"><span>ОЖИДАНИЕ ОПЕРАТОРА</span><span className="footer-bars">▂ ▄ ▆ ▄ ▂</span></div></div>
         <div className="preview-strip"><span className="section-kicker">БЫСТРЫЙ ПРЕДПРОСМОТР</span><span>Посмотреть интерфейс роли</span><button onClick={() => preview('operator')}>OPERATOR ↗</button><button onClick={() => preview('hacker')}>HACKER ↗</button></div>
         <div className="home-foot"><span><b>01</b> / 02 AGENTS REQUIRED</span><span>NO SYSTEM IS SAFE</span><span>© H//P — 2026</span></div>
       </section>}
 
       {screen === 'lobby' && room && <section className="lobby screen-in"><div className="screen-title"><div><span className="section-kicker">// MULTIPLAYER HANDSHAKE</span><h1>Комната <span>ожидания</span></h1></div><button className="back-button" onClick={back}>← В меню</button></div>{!firebaseConfigured && <div className="demo-notice">◎ DEMO MODE <span>Комната работает локально. Для второго устройства настройте Firebase RTDB.</span></div>}<div className="lobby-grid"><div className="room-card"><span className="section-kicker">КОД ДОСТУПА</span><div className="room-code">{room.code.split('').map((c, i) => <span key={i}>{c}</span>)}</div><p>Отправьте код напарнику, чтобы соединиться.</p><button className="copy-button" onClick={() => { void navigator.clipboard?.writeText(room.code); setMessage('Код комнаты скопирован.') }}>▣ Скопировать код</button><div className="room-signal"><span className="live-dot"/> КАНАЛ ОТКРЫТ <span>ОЖИДАЕМ ПОДКЛЮЧЕНИЯ</span></div></div><div className="roster-card"><div className="roster-head"><span className="section-kicker">АГЕНТЫ В СЕТИ</span><span>{players.filter(p => p.connected).length} / 2</span></div>{players.map(p => <div className="player-row" key={p.id}><div className={`player-avatar ${p.role ?? ''}`}>{p.role ? initials(p.role) : '??'}</div><div className="player-details"><b>{p.name}{p.id === uid && ' (ВЫ)'}</b><span>{p.role ? p.role.toUpperCase() : 'РОЛЬ НЕ ВЫБРАНА'}</span></div><span className={`connection ${p.connected ? 'online' : ''}`}><i/>{p.connected ? 'В СЕТИ' : 'ОЖИДАНИЕ'}</span><span className={`ready-pill ${p.ready ? 'is-ready' : ''}`}>{p.ready ? 'ГОТОВ' : 'НЕ ГОТОВ'}</span>{p.slot === 'guest' && room.hostId === uid && firebaseConfigured && <button className="kick-button" disabled={busy} onClick={() => void kick(p)} aria-label={`Удалить ${p.name} из лобби`}>КИК</button>}</div>)}<div className="role-picker"><span className="section-kicker">ВЫБЕРИТЕ ПОЗИЦИЮ</span><div className="role-options"><button className={me?.role === 'operator' ? 'selected' : ''} onClick={() => void role('operator')}><span>OP</span><b>Operator</b><small>Документация и протоколы</small></button><button className={me?.role === 'hacker' ? 'selected' : ''} onClick={() => void role('hacker')}><span>HK</span><b>Hacker</b><small>Терминал и системный доступ</small></button></div></div><div className="lobby-actions"><button className={`ready-button ${me?.ready ? 'confirmed' : ''}`} onClick={() => void ready()}>{me?.ready ? '✓ ГОТОВ' : 'ПОДТВЕРДИТЬ ГОТОВНОСТЬ'}</button><button className="start-button" disabled={busy || room.hostId !== uid || (firebaseConfigured && !(players.length === 2 && players.every(p => p.ready && p.role) && new Set(players.map(p => p.role)).size === 2)) || (!firebaseConfigured && !me?.ready)} onClick={() => void start()}>НАЧАТЬ СЕССИЮ <span>→</span></button></div></div></div>{message && <p className="toast">{message}</p>}<div className="lobby-foot">{room.mission} <span>·</span> WAITING FOR AUTHORIZATION <span>·</span> {stamp()}</div></section>}
 
-      {screen === 'mission' && room && me?.role && <section className={`mission screen-in ${hacker ? 'hacker-mode' : 'operator-mode'}`}><div className="mission-top"><div className="mission-identity"><span className="role-icon">{initials(me.role)}</span><span><small>АКТИВНЫЙ АГЕНТ</small><b>{me.role.toUpperCase()}</b></span></div><div className="mission-center"><span className="live-dot"/> ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ <i/> {room.code}</div><button className="back-button" onClick={back}>ЗАВЕРШИТЬ СЕАНС ×</button></div><div className="mission-layout"><aside className="side-rail"><span>H//P</span><i className="rail-active">⌂</i><i>▤</i><i>⌘</i><i>◉</i><div/><small>{me.role === 'operator' ? 'OPS' : 'SYS'}</small></aside>{hacker ? <HackerView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoIntel={demoIntel} readableMode={readableMode}/> : <OperatorView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoManual={demoManual} readableMode={readableMode}/>}</div><div className="mission-statusbar"><span>MISSION: {room.mission}</span><span><i className="live-dot"/> LINK STABLE</span><span>UPTIME 00:00:42</span></div></section>}
+      {screen === 'mission' && room && me?.role && <section className={`mission screen-in ${hacker ? 'hacker-mode' : 'operator-mode'}`}><div className="mission-top"><div className="mission-identity"><span className="role-icon">{initials(me.role)}</span><span><small>АКТИВНЫЙ АГЕНТ</small><b>{me.role.toUpperCase()}</b></span></div><div className="mission-center"><span className="live-dot"/> ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ <i/> {room.code}</div><button className="back-button" onClick={back}>ЗАВЕРШИТЬ СЕАНС ×</button></div><div className="mission-layout"><aside className="side-rail"><span>H//P</span><i className="rail-active">⌂</i><i>▤</i><i>⌘</i><i>◉</i><div/><small>{me.role === 'operator' ? 'OPS' : 'SYS'}</small></aside>{hacker ? <HackerView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoIntel={demoIntel} readableMode={readableMode} canAdvance={room.hostId === uid} busy={busy} onAdvance={advanceMission}/> : <OperatorView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoManual={demoManual} readableMode={readableMode} canAdvance={room.hostId === uid} busy={busy} onAdvance={advanceMission}/>}</div><div className="mission-statusbar"><span>MISSION: {room.mission}</span><span><i className="live-dot"/> LINK STABLE</span><span>UPTIME 00:00:42</span></div></section>}
     </main>
     {message && screen === 'menu' && <div className="toast menu-toast" onClick={() => setMessage('')}>{message} <button>×</button></div>}
+    {message && screen === 'mission' && <div className="toast menu-toast" role="status" onClick={() => setMessage('')}>{message} <button>×</button></div>}
     {showSettings && <div className="modal-scrim" onClick={() => setShowSettings(false)}><section className="settings-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowSettings(false)}>×</button><span className="section-kicker">// SYSTEM CONFIG</span><h2>Настройки</h2><div className="setting-line"><span>Системные звуки</span><button className={`toggle ${sound ? 'on' : ''}`} onClick={() => setSound(!sound)}><i/></button></div><div className="setting-line"><span><b>Режим повышенной читаемости</b><small className="setting-description">Крупный шрифт, высокий контраст и подробные подсказки.</small></span><button aria-label="Переключить режим повышенной читаемости" aria-pressed={readableMode} className={`toggle ${readableMode ? 'on' : ''}`} onClick={toggleReadableMode}><i/></button></div><div className="setting-line"><span><b>Без ограничения времени</b><small className="setting-description">Миссия не завершится из-за таймера. Настройку выбирает создатель комнаты до старта.</small></span><button aria-label="Переключить режим без ограничения времени" aria-pressed={untimedMode} className={`toggle ${untimedMode ? 'on' : ''}`} onClick={toggleUntimedMode}><i/></button></div><div className="setting-line"><span>Сетевое подключение</span><b className="muted">{firebaseConfigured && realtimeDatabaseConfigured ? 'FIREBASE READY' : firebaseConfigured ? 'НУЖЕН URL RTDB' : 'НЕ НАСТРОЕНО'}</b></div><div className="setting-hint">{firebaseConfigured && realtimeDatabaseConfigured ? 'Параметры Firebase и URL базы заданы.' : firebaseConfigured ? 'Создайте Realtime Database и добавьте скопированный URL в VITE_FIREBASE_DATABASE_URL файла .env.local, затем перезапустите Vite.' : 'Добавьте параметры Firebase в .env.local. Инструкция — в README.'}</div></section></div>}
   </div>
 }

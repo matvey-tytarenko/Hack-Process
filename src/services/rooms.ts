@@ -37,6 +37,9 @@ export async function leaveLobby(code: string, slot: 'host' | 'guest', playerId:
   }
   await runTransaction(ref(db(), `rooms/${code}/players/guest`), guest => guest?.id === playerId ? null : undefined)
 }
+export async function updateRoomMission(code: string, mission: string) {
+  await update(ref(db(), `rooms/${code}`), { mission })
+}
 export async function watchRoom(code: string, playerId: string, onRoom: (room: Room | null) => void, onError: (message: string) => void): Promise<Unsubscribe> {
   const r = roomRef(code)
   try {
