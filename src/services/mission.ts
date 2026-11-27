@@ -11,14 +11,17 @@ const credentials = [
 ]
 const randomItem = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)]
 
-export function createMission(operatorId: string, hackerId: string, durationMs = 180_000) {
+export function createMission(operatorId: string, hackerId: string, timerMode: 'standard' | 'extended' | 'untimed' = 'standard') {
+  const timerEnabled = timerMode !== 'untimed'
+  const durationMs = timerMode === 'extended' ? 360_000 : 180_000
   const shuffled = [...credentials].sort(() => Math.random() - 0.5)
   const table = Object.fromEntries(gateways.map((gateway, i) => [gateway, shuffled[i]])) as MissionManual['table']
   const startedAt = Date.now()
   const manual: MissionManual = { table }
   const state: MissionState = {
     operatorId, hackerId, phase: 'awaiting_scan', startedAt,
-    deadline: startedAt + durationMs, faultAt: startedAt + Math.floor(durationMs * (0.25 + Math.random() * 0.15)),
+    deadline: timerEnabled ? startedAt + durationMs : 0, timerEnabled,
+    faultAt: startedAt + Math.floor(durationMs * (0.25 + Math.random() * 0.15)),
     confirmedGateway: null, attempts: 0, faultTriggered: false,
     lastEvent: 'Защищённый канал установлен. Ожидается сканирование шлюза.', result: 'pending',
     handledActionIds: [], faultName: randomItem(['NETWORK PULSE', 'FIREWALL ECHO', 'PACKET LOSS']),
@@ -102,8 +105,12 @@ export async function triggerMissionFault(code: string) {
     const state = current as MissionState | null
     if (!state || state.faultTriggered || state.result !== 'pending') return
     state.faultTriggered = true
-    state.deadline -= 10_000
-    state.lastEvent = `${state.faultName}: потеряно 10 секунд. Продолжайте координацию.`
+    if (state.timerEnabled !== false) {
+      state.deadline -= 10_000
+      state.lastEvent = `${state.faultName}: потеряно 10 секунд. Продолжайте координацию.`
+    } else {
+      state.lastEvent = `${state.faultName}: помехи обнаружены. На миссию нет ограничения по времени.`
+    }
     return state
   })
 }
@@ -111,7 +118,7 @@ export async function triggerMissionFault(code: string) {
 export async function failExpiredMission(code: string) {
   await runTransaction(ref(db(), `gameSessions/${code}`), current => {
     const state = current as MissionState | null
-    if (!state || state.result !== 'pending' || Date.now() < state.deadline) return
+    if (!state || state.timerEnabled === false || state.result !== 'pending' || Date.now() < state.deadline) return
     state.phase = 'failed'; state.result = 'failure'; state.lastEvent = 'Время истекло. Сеанс оборван.'
     return state
   })

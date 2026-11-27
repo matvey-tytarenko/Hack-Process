@@ -13,6 +13,7 @@ export type MissionState = {
   phase: MissionPhase
   startedAt: number
   deadline: number
+  timerEnabled: boolean
   faultAt: number
   confirmedGateway: Gateway | null
   attempts: number

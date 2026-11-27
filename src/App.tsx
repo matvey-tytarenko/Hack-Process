@@ -27,6 +27,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [sound, setSound] = useState(true)
   const [readableMode, setReadableMode] = useState(() => localStorage.getItem('hp-readable-mode') === 'true')
+  const [untimedMode, setUntimedMode] = useState(() => localStorage.getItem('hp-untimed-mode') === 'true')
   const me = Object.values(room?.players ?? {}).find(p => p.id === uid)
   const players = useMemo(() => Object.values(room?.players ?? {}), [room])
   const hacker = me?.role === 'hacker'
@@ -86,6 +87,13 @@ export default function App() {
       return next
     })
   }
+  function toggleUntimedMode() {
+    setUntimedMode(enabled => {
+      const next = !enabled
+      localStorage.setItem('hp-untimed-mode', String(next))
+      return next
+    })
+  }
   async function join() {
     const code = joinCode.trim().toUpperCase()
     if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) { setMessage('Введите пятизначный код комнаты.'); return }
@@ -117,7 +125,7 @@ export default function App() {
       const localPlayers = { ...room.players, guest: partner }
       const operator = Object.values(localPlayers).find(player => player?.role === 'operator')!
       const hackerPlayer = Object.values(localPlayers).find(player => player?.role === 'hacker')!
-      const mission = createMission(operator.id, hackerPlayer.id, readableMode ? 360_000 : undefined)
+      const mission = createMission(operator.id, hackerPlayer.id, untimedMode ? 'untimed' : readableMode ? 'extended' : 'standard')
       setDemoMission(mission.state); setDemoManual(mission.manual); setDemoIntel(mission.intel)
       setRoom({ ...room, players: localPlayers, status: 'active' }); setScreen('mission'); return
     }
@@ -126,7 +134,7 @@ export default function App() {
       const operator = players.find(player => player.role === 'operator')
       const hackerPlayer = players.find(player => player.role === 'hacker')
       if (!operator || !hackerPlayer) throw new RoomError('Для миссии нужны Operator и Hacker.')
-      const mission = createMission(operator.id, hackerPlayer.id, readableMode ? 360_000 : undefined)
+      const mission = createMission(operator.id, hackerPlayer.id, untimedMode ? 'untimed' : readableMode ? 'extended' : 'standard')
       await prepareMission(room.code, mission.manual, mission.state, mission.intel)
       setDemoMission(mission.state); setDemoManual(mission.manual); setDemoIntel(mission.intel)
       await startRoom(room.code, uid)
@@ -135,7 +143,7 @@ export default function App() {
   function back() { setScreen('menu'); setRoom(null); setRoomCode(''); setMessage('') }
   function preview(value: Role) {
     const mock: Player = { id: uid, slot: 'host', name: nick, role: value, ready: true, connected: true, joinedAt: Date.now() }
-    const localMission = createMission(value === 'operator' ? uid : 'partner', value === 'hacker' ? uid : 'partner', readableMode ? 360_000 : undefined)
+    const localMission = createMission(value === 'operator' ? uid : 'partner', value === 'hacker' ? uid : 'partner', untimedMode ? 'untimed' : readableMode ? 'extended' : 'standard')
     setDemoMission(localMission.state); setDemoManual(localMission.manual); setDemoIntel(localMission.intel)
     setRoom({ code: 'LOCAL', hostId: uid, status: 'active', mission: 'BLACKOUT / 01', createdAt: Date.now(), players: { host: mock, guest: { id: 'partner', slot: 'guest', name: 'LOCAL PARTNER', role: value === 'operator' ? 'hacker' : 'operator', ready: true, connected: false, joinedAt: Date.now() } } })
     setScreen('mission')
@@ -156,7 +164,7 @@ export default function App() {
       {screen === 'mission' && room && me?.role && <section className={`mission screen-in ${hacker ? 'hacker-mode' : 'operator-mode'}`}><div className="mission-top"><div className="mission-identity"><span className="role-icon">{initials(me.role)}</span><span><small>АКТИВНЫЙ АГЕНТ</small><b>{me.role.toUpperCase()}</b></span></div><div className="mission-center"><span className="live-dot"/> ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ <i/> {room.code}</div><button className="back-button" onClick={back}>ЗАВЕРШИТЬ СЕАНС ×</button></div><div className="mission-layout"><aside className="side-rail"><span>H//P</span><i className="rail-active">⌂</i><i>▤</i><i>⌘</i><i>◉</i><div/><small>{me.role === 'operator' ? 'OPS' : 'SYS'}</small></aside>{hacker ? <HackerView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoIntel={demoIntel} readableMode={readableMode}/> : <OperatorView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoManual={demoManual} readableMode={readableMode}/>}</div><div className="mission-statusbar"><span>MISSION: {room.mission}</span><span><i className="live-dot"/> LINK STABLE</span><span>UPTIME 00:00:42</span></div></section>}
     </main>
     {message && screen === 'menu' && <div className="toast menu-toast" onClick={() => setMessage('')}>{message} <button>×</button></div>}
-    {showSettings && <div className="modal-scrim" onClick={() => setShowSettings(false)}><section className="settings-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowSettings(false)}>×</button><span className="section-kicker">// SYSTEM CONFIG</span><h2>Настройки</h2><div className="setting-line"><span>Системные звуки</span><button className={`toggle ${sound ? 'on' : ''}`} onClick={() => setSound(!sound)}><i/></button></div><div className="setting-line"><span><b>Режим повышенной читаемости</b><small className="setting-description">Крупный шрифт, высокий контраст и подробные подсказки. Создатель комнаты задаёт таймер: 6 минут с этим режимом, 3 минуты без него.</small></span><button aria-label="Переключить режим повышенной читаемости" aria-pressed={readableMode} className={`toggle ${readableMode ? 'on' : ''}`} onClick={toggleReadableMode}><i/></button></div><div className="setting-line"><span>Сетевое подключение</span><b className="muted">{firebaseConfigured && realtimeDatabaseConfigured ? 'FIREBASE READY' : firebaseConfigured ? 'НУЖЕН URL RTDB' : 'НЕ НАСТРОЕНО'}</b></div><div className="setting-hint">{firebaseConfigured && realtimeDatabaseConfigured ? 'Параметры Firebase и URL базы заданы.' : firebaseConfigured ? 'Создайте Realtime Database и добавьте скопированный URL в VITE_FIREBASE_DATABASE_URL файла .env.local, затем перезапустите Vite.' : 'Добавьте параметры Firebase в .env.local. Инструкция — в README.'}</div></section></div>}
+    {showSettings && <div className="modal-scrim" onClick={() => setShowSettings(false)}><section className="settings-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowSettings(false)}>×</button><span className="section-kicker">// SYSTEM CONFIG</span><h2>Настройки</h2><div className="setting-line"><span>Системные звуки</span><button className={`toggle ${sound ? 'on' : ''}`} onClick={() => setSound(!sound)}><i/></button></div><div className="setting-line"><span><b>Режим повышенной читаемости</b><small className="setting-description">Крупный шрифт, высокий контраст и подробные подсказки.</small></span><button aria-label="Переключить режим повышенной читаемости" aria-pressed={readableMode} className={`toggle ${readableMode ? 'on' : ''}`} onClick={toggleReadableMode}><i/></button></div><div className="setting-line"><span><b>Без ограничения времени</b><small className="setting-description">Миссия не завершится из-за таймера. Настройку выбирает создатель комнаты до старта.</small></span><button aria-label="Переключить режим без ограничения времени" aria-pressed={untimedMode} className={`toggle ${untimedMode ? 'on' : ''}`} onClick={toggleUntimedMode}><i/></button></div><div className="setting-line"><span>Сетевое подключение</span><b className="muted">{firebaseConfigured && realtimeDatabaseConfigured ? 'FIREBASE READY' : firebaseConfigured ? 'НУЖЕН URL RTDB' : 'НЕ НАСТРОЕНО'}</b></div><div className="setting-hint">{firebaseConfigured && realtimeDatabaseConfigured ? 'Параметры Firebase и URL базы заданы.' : firebaseConfigured ? 'Создайте Realtime Database и добавьте скопированный URL в VITE_FIREBASE_DATABASE_URL файла .env.local, затем перезапустите Vite.' : 'Добавьте параметры Firebase в .env.local. Инструкция — в README.'}</div></section></div>}
   </div>
 }
 
