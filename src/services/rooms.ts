@@ -2,7 +2,10 @@ import { onDisconnect, onValue, ref, runTransaction, update, type Unsubscribe } 
 import { database } from './firebase'
 import type { Player, Role, Room } from '../types/game'
 export class RoomError extends Error {}
-const db = () => { if (!database) throw new RoomError('Firebase не настроен. Добавьте параметры в .env.local.'); return database }
+const db = () => {
+  if (!database) throw new RoomError('Не задан URL Realtime Database. Создай базу в Firebase Console → Realtime Database, скопируй её URL в VITE_FIREBASE_DATABASE_URL в .env.local и перезапусти приложение.')
+  return database
+}
 const roomRef = (code: string) => ref(db(), `rooms/${code}`)
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export function makeCode() { return Array.from({ length: 5 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('') }

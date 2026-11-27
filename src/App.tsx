@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { onAuthStateChanged, type User } from 'firebase/auth'
 import { createRoom, joinRoom, makeCode, makePlayerId, RoomError, setPlayerField, startRoom, watchRoom } from './services/rooms'
-import { ensureIdentity, firebaseConfigured } from './services/firebase'
+import { auth, ensureIdentity, firebaseConfigured, realtimeDatabaseConfigured, signInWithGoogle, signOutUser } from './services/firebase'
 import { createMission, prepareMission } from './services/mission'
 import OperatorView from './pages/OperatorPage'
 import HackerView from './pages/HackerPage'
@@ -18,6 +19,7 @@ export default function App() {
   const [demoManual, setDemoManual] = useState<MissionManual | null>(null)
   const [demoIntel, setDemoIntel] = useState<HackerIntel | null>(null)
   const [uid, setUid] = useState<string>(localUid)
+  const [account, setAccount] = useState<User | null>(null)
   const [roomCode, setRoomCode] = useState<string>('')
   const [joinCode, setJoinCode] = useState('')
   const [message, setMessage] = useState('')
@@ -27,6 +29,14 @@ export default function App() {
   const me = Object.values(room?.players ?? {}).find(p => p.id === uid)
   const players = useMemo(() => Object.values(room?.players ?? {}), [room])
   const hacker = me?.role === 'hacker'
+
+  useEffect(() => {
+    if (!auth) return
+    return onAuthStateChanged(auth, user => {
+      setAccount(user)
+      if (user) setUid(user.uid)
+    })
+  }, [])
 
   useEffect(() => {
     if (!roomCode || !firebaseConfigured) return
@@ -54,6 +64,19 @@ export default function App() {
         await createRoom(code, player); setRoomCode(code); setScreen('lobby')
       }
     } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
+  }
+  async function loginGoogle() {
+    setBusy(true); setMessage('')
+    try {
+      const user = await signInWithGoogle()
+      setAccount(user); setUid(user.uid)
+      setMessage('Вход выполнен. Теперь можно создать комнату или подключиться по коду.')
+    } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
+  }
+  async function logout() {
+    setBusy(true); setMessage('')
+    try { await signOutUser(); setAccount(null); setUid(localUid); setMessage('Вы вышли из аккаунта.') }
+    catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
   }
   async function join() {
     const code = joinCode.trim().toUpperCase()
@@ -111,11 +134,11 @@ export default function App() {
   }
 
   return <div className="shell">
-    <header className="topbar"><a className="brand" href="#home" onClick={e => { e.preventDefault(); back() }}><span className="brand-mark">H<span>//</span></span><span className="brand-name">HACK<span>//</span>PROTOCOL</span></a><div className="top-meta"><span className="live-dot"/><span>{firebaseConfigured ? 'FIREBASE CONFIGURED' : 'LOCAL PREVIEW'}</span><i/><span>BUILD 0.1.0</span><button className="icon-button" title="Настройки" onClick={() => setShowSettings(true)}>⚙</button></div></header>
+    <header className="topbar"><a className="brand" href="#home" onClick={e => { e.preventDefault(); back() }}><span className="brand-mark">H<span>//</span></span><span className="brand-name">HACK<span>//</span>PROTOCOL</span></a><div className="top-meta"><span className="live-dot"/><span>{firebaseConfigured && realtimeDatabaseConfigured ? 'FIREBASE READY' : firebaseConfigured ? 'RTDB URL REQUIRED' : 'LOCAL PREVIEW'}</span><i/><span>BUILD 0.1.0</span><button className="icon-button" title="Настройки" onClick={() => setShowSettings(true)}>⚙</button></div></header>
     <main>
       {screen === 'menu' && <section className="home">
         <div className="hero"><div className="eyebrow"><span className="pulse"/> COOPERATIVE INTRUSION SIMULATOR <span className="eyebrow-line"/></div><h1>HACK<span>//</span><br/>PROTOCOL<span className="cursor">_</span></h1><p className="hero-copy">Два терминала. Две версии правды.<br/>Один шанс удержать систему.</p><div className="hero-bottom"><span className="coordinates">NODE 48.8566° N&nbsp; 2.3522° E</span><span className="coordinate-line"/><span className="coordinate-status">ENCRYPTED / AES-256</span></div><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="crosshair">+</div></div>
-        <div className="menu-panel"><div className="panel-heading"><div><span className="section-kicker">// SESSION CONTROL</span><h2>Новая сессия</h2></div><span className="panel-number">01 / 04</span></div><button className="primary-action" disabled={busy} onClick={create}><span className="action-symbol">＋</span><span><b>Создать комнату</b><small>Сгенерировать код приглашения</small></span><span className="arrow">↗</span></button><div className="join-block"><label htmlFor="room-code">ПОДКЛЮЧИТЬСЯ К УЗЛУ</label><div className="join-row"><input id="room-code" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase().slice(0, 5))} placeholder="ВВЕДИТЕ КОД" maxLength={5}/><button disabled={busy} onClick={join}>Войти <span>→</span></button></div></div><div className="menu-links"><button onClick={() => setShowSettings(true)}>Настройки <span>↗</span></button><button onClick={() => setMessage('HACK//PROTOCOL — кооперативный прототип. Operator читает документацию, Hacker управляет терминалом.')}>О проекте <span>↗</span></button></div><div className="panel-footer"><span>ОЖИДАНИЕ ОПЕРАТОРА</span><span className="footer-bars">▂ ▄ ▆ ▄ ▂</span></div></div>
+        <div className="menu-panel"><div className="panel-heading"><div><span className="section-kicker">// SESSION CONTROL</span><h2>Новая сессия</h2></div><span className="panel-number">01 / 04</span></div><div className="account-panel">{account && !account.isAnonymous ? <><div className="account-info"><span className="account-indicator"/><span><b>АККАУНТ ПОДКЛЮЧЁН</b><small>{account.displayName || account.email}</small></span></div><button className="account-button" disabled={busy} onClick={() => void logout()}>Выйти</button></> : <><button className="google-button" disabled={busy || !firebaseConfigured} onClick={() => void loginGoogle()}><span className="google-mark">G</span>{busy ? 'Подключение…' : 'Войти через Google'}</button><small className="account-hint">При первом входе аккаунт создастся автоматически.</small></>}</div><button className="primary-action" disabled={busy} onClick={create}><span className="action-symbol">＋</span><span><b>Создать комнату</b><small>Сгенерировать код приглашения</small></span><span className="arrow">↗</span></button><div className="join-block"><label htmlFor="room-code">ПОДКЛЮЧИТЬСЯ К УЗЛУ</label><div className="join-row"><input id="room-code" value={joinCode} onChange={e => setJoinCode(e.target.value.toUpperCase().slice(0, 5))} placeholder="ВВЕДИТЕ КОД" maxLength={5}/><button disabled={busy} onClick={join}>Войти <span>→</span></button></div></div><div className="menu-links"><button onClick={() => setShowSettings(true)}>Настройки <span>↗</span></button><button onClick={() => setMessage('HACK//PROTOCOL — кооперативный прототип. Operator читает документацию, Hacker управляет терминалом.')}>О проекте <span>↗</span></button></div><div className="panel-footer"><span>ОЖИДАНИЕ ОПЕРАТОРА</span><span className="footer-bars">▂ ▄ ▆ ▄ ▂</span></div></div>
         <div className="preview-strip"><span className="section-kicker">БЫСТРЫЙ ПРЕДПРОСМОТР</span><span>Посмотреть интерфейс роли</span><button onClick={() => preview('operator')}>OPERATOR ↗</button><button onClick={() => preview('hacker')}>HACKER ↗</button></div>
         <div className="home-foot"><span><b>01</b> / 02 AGENTS REQUIRED</span><span>NO SYSTEM IS SAFE</span><span>© H//P — 2026</span></div>
       </section>}
@@ -125,7 +148,7 @@ export default function App() {
       {screen === 'mission' && room && me?.role && <section className={`mission screen-in ${hacker ? 'hacker-mode' : 'operator-mode'}`}><div className="mission-top"><div className="mission-identity"><span className="role-icon">{initials(me.role)}</span><span><small>АКТИВНЫЙ АГЕНТ</small><b>{me.role.toUpperCase()}</b></span></div><div className="mission-center"><span className="live-dot"/> ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ <i/> {room.code}</div><button className="back-button" onClick={back}>ЗАВЕРШИТЬ СЕАНС ×</button></div><div className="mission-layout"><aside className="side-rail"><span>H//P</span><i className="rail-active">⌂</i><i>▤</i><i>⌘</i><i>◉</i><div/><small>{me.role === 'operator' ? 'OPS' : 'SYS'}</small></aside>{hacker ? <HackerView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoIntel={demoIntel}/> : <OperatorView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoManual={demoManual}/>}</div><div className="mission-statusbar"><span>MISSION: {room.mission}</span><span><i className="live-dot"/> LINK STABLE</span><span>UPTIME 00:00:42</span></div></section>}
     </main>
     {message && screen === 'menu' && <div className="toast menu-toast" onClick={() => setMessage('')}>{message} <button>×</button></div>}
-    {showSettings && <div className="modal-scrim" onClick={() => setShowSettings(false)}><section className="settings-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowSettings(false)}>×</button><span className="section-kicker">// SYSTEM CONFIG</span><h2>Настройки</h2><div className="setting-line"><span>Системные звуки</span><button className={`toggle ${sound ? 'on' : ''}`} onClick={() => setSound(!sound)}><i/></button></div><div className="setting-line"><span>Сетевое подключение</span><b className="muted">{firebaseConfigured ? 'FIREBASE CONFIGURED' : 'НЕ НАСТРОЕНО'}</b></div><div className="setting-hint">{firebaseConfigured ? 'Добавлены параметры приложения. Доступность RTDB зависит от настроек базы и её URL.' : 'Добавьте параметры Firebase в .env.local. Инструкция — в README.'}</div></section></div>}
+    {showSettings && <div className="modal-scrim" onClick={() => setShowSettings(false)}><section className="settings-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowSettings(false)}>×</button><span className="section-kicker">// SYSTEM CONFIG</span><h2>Настройки</h2><div className="setting-line"><span>Системные звуки</span><button className={`toggle ${sound ? 'on' : ''}`} onClick={() => setSound(!sound)}><i/></button></div><div className="setting-line"><span>Сетевое подключение</span><b className="muted">{firebaseConfigured && realtimeDatabaseConfigured ? 'FIREBASE READY' : firebaseConfigured ? 'НУЖЕН URL RTDB' : 'НЕ НАСТРОЕНО'}</b></div><div className="setting-hint">{firebaseConfigured && realtimeDatabaseConfigured ? 'Параметры Firebase и URL базы заданы.' : firebaseConfigured ? 'Создайте Realtime Database и добавьте скопированный URL в VITE_FIREBASE_DATABASE_URL файла .env.local, затем перезапустите Vite.' : 'Добавьте параметры Firebase в .env.local. Инструкция — в README.'}</div></section></div>}
   </div>
 }
 

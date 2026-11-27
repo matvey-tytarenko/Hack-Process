@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app'
-import { getAuth, signInAnonymously } from 'firebase/auth'
+import { getAuth, GoogleAuthProvider, signInAnonymously, signInWithPopup, signOut } from 'firebase/auth'
 import { getDatabase } from 'firebase/database'
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -9,10 +9,50 @@ const config = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 export const firebaseConfigured = Boolean(config.apiKey && config.authDomain && config.projectId && config.appId)
+export const realtimeDatabaseConfigured = Boolean(config.databaseURL)
 const app = firebaseConfigured ? (getApps().length ? getApps()[0] : initializeApp(config)) : null
-export const database = app ? getDatabase(app) : null
+// Do not let the SDK guess a default RTDB hostname. Realtime Database URLs
+// include the instance's region and must be copied from the Firebase console.
+export const database = app && config.databaseURL ? getDatabase(app, config.databaseURL) : null
 export const auth = app ? getAuth(app) : null
+export async function signInWithGoogle() {
+  if (!auth) throw new Error('Firebase не настроен. Добавьте параметры в .env.local.')
+  try {
+    return (await signInWithPopup(auth, new GoogleAuthProvider())).user
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error('В Firebase не включён вход через Google. Открой Authentication → Sign-in method → Google и включи провайдер.')
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('Адрес сайта не разрешён в Firebase Authentication → Settings → Authorized domains.')
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error('Браузер заблокировал окно Google. Разреши всплывающие окна для этого сайта и попробуй снова.')
+    }
+    throw error
+  }
+}
+export async function signOutUser() {
+  if (!auth) return
+  await signOut(auth)
+}
 export async function ensureIdentity() {
   if (!auth) throw new Error('Firebase не настроен. Добавьте параметры в .env.local.')
-  return auth.currentUser ?? (await signInAnonymously(auth)).user
+  if (auth.currentUser) return auth.currentUser
+  try {
+    return (await signInAnonymously(auth)).user
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error('В Firebase отключён анонимный вход. Включи Authentication → Sign-in method → Anonymous и попробуй снова.')
+    }
+    if (code === 'auth/invalid-api-key' || code === 'auth/api-key-not-valid') {
+      throw new Error('Firebase отклонил API key. Проверь, что .env.local содержит Web App config проекта hack-protocol.')
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('Адрес сайта не разрешён в Firebase Authentication → Settings → Authorized domains.')
+    }
+    throw error
+  }
 }
