@@ -11,14 +11,14 @@ const credentials = [
 ]
 const randomItem = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)]
 
-export function createMission(operatorId: string, hackerId: string) {
+export function createMission(operatorId: string, hackerId: string, durationMs = 180_000) {
   const shuffled = [...credentials].sort(() => Math.random() - 0.5)
   const table = Object.fromEntries(gateways.map((gateway, i) => [gateway, shuffled[i]])) as MissionManual['table']
   const startedAt = Date.now()
   const manual: MissionManual = { table }
   const state: MissionState = {
     operatorId, hackerId, phase: 'awaiting_scan', startedAt,
-    deadline: startedAt + 180_000, faultAt: startedAt + 45_000 + Math.floor(Math.random() * 40_000),
+    deadline: startedAt + durationMs, faultAt: startedAt + Math.floor(durationMs * (0.25 + Math.random() * 0.15)),
     confirmedGateway: null, attempts: 0, faultTriggered: false,
     lastEvent: 'Защищённый канал установлен. Ожидается сканирование шлюза.', result: 'pending',
     handledActionIds: [], faultName: randomItem(['NETWORK PULSE', 'FIREWALL ECHO', 'PACKET LOSS']),
