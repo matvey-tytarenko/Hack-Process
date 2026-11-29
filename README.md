@@ -59,14 +59,15 @@ npm run dev
 3. Создайте **Realtime Database** (регион выбирайте рядом с игроками).
 4. Вставьте содержимое `database.rules.json` во вкладку **Rules** и опубликуйте.
 5. Firebase web config, который ты прислал, уже записан в локальный игнорируемый `.env.local`; он не попадёт в Git. Firebase Web API key является клиентским идентификатором и будет виден в браузерной сборке; доступ защищают правила RTDB. В config отсутствовал `databaseURL`. Создай Realtime Database, скопируй URL из её карточки в Firebase Console и укажи его в `VITE_FIREBASE_DATABASE_URL`. Приложение больше не угадывает адрес базы: без явного URL создание сетевой комнаты остановится с подсказкой.
-6. Добавьте адрес сайта в **Authentication → Settings → Authorized domains**, если Firebase его не разрешил автоматически.
+6. Добавьте `hack-process-hhz9.vercel.app` в **Authentication → Settings → Authorized domains**.
+7. Для Google redirect добавьте в OAuth Web Client (Google Cloud Console → APIs & Services → Credentials) redirect URI `https://hack-process-hhz9.vercel.app/__/auth/handler`.
 
 Клиентский Firebase API key — идентификатор веб-приложения, он не является секретом. Доступ к комнатам контролируют Firebase Auth и RTDB Rules. Комнатный код сам по себе не считается секретом: любой пользователь с кодом и анонимной сессией может прочитать комнату. Для публичного релиза добавьте rate limiting/очистку старых комнат и проверку злоупотреблений.
 
 ## Деплой на Vercel
 
 1. Создайте проект Vercel из этой папки (или подключите репозиторий).
-2. Добавьте Firebase Web App config как переменные из `.env.example` в **Project Settings → Environment Variables**, включая точный `VITE_FIREBASE_DATABASE_URL` из карточки Realtime Database.
+2. Добавьте Firebase Web App config как переменные из `.env.example` в **Project Settings → Environment Variables**, включая точный `VITE_FIREBASE_DATABASE_URL` из карточки Realtime Database. Для production установите `VITE_FIREBASE_AUTH_DOMAIN=hack-process-hhz9.vercel.app`; `vercel.json` проксирует `/__/auth/*` в Firebase, чтобы браузер видел callback на домене игры.
 3. Используйте команду сборки `npm run build` и папку результата `dist` (Vite обычно определяется автоматически).
 4. Разверните проект. `vercel.json` направляет SPA URL обратно в `index.html`.
 5. Добавьте домен Vercel в Authorized domains Firebase Authentication.

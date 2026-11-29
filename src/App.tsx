@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
 import { createRoom, joinRoom, kickGuest, leaveLobby, makeCode, makePlayerId, RoomError, setPlayerField, startRoom, updateRoomMission, watchRoom } from './services/rooms'
 import { auth, ensureIdentity, firebaseConfigured, realtimeDatabaseConfigured, signInWithGoogle, signOutUser } from './services/firebase'
@@ -11,6 +11,8 @@ const localUid = makePlayerId()
 const nick = `GHOST_${Math.floor(10 + Math.random() * 90)}`
 const stamp = () => new Date().toLocaleTimeString('ru-RU', { hour12: false })
 const initials = (role: Role) => role === 'operator' ? 'OP' : 'HK'
+const hasPendingGoogleRedirect = () => { try { return sessionStorage.getItem('hp-google-redirect-pending') === 'true' } catch { return false } }
+const clearGoogleRedirectMarker = () => { try { sessionStorage.removeItem('hp-google-redirect-pending') } catch { /* Ignore unavailable session storage. */ } }
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('menu')
@@ -28,6 +30,7 @@ export default function App() {
   const [sound, setSound] = useState(true)
   const [readableMode, setReadableMode] = useState(() => localStorage.getItem('hp-readable-mode') === 'true')
   const [untimedMode, setUntimedMode] = useState(() => localStorage.getItem('hp-untimed-mode') === 'true')
+  const inviteHandled = useRef(false)
   const me = Object.values(room?.players ?? {}).find(p => p.id === uid)
   const players = useMemo(() => Object.values(room?.players ?? {}), [room])
   const hacker = me?.role === 'hacker'
@@ -41,13 +44,30 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!auth) return
-    void getRedirectResult(auth).then(result => {
+    if (inviteHandled.current) return
+    const inviteCode = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase()
+    if (!inviteCode) return
+    inviteHandled.current = true
+    setJoinCode(inviteCode)
+    void joinByCode(inviteCode)
+  }, [])
+
+  useEffect(() => {
+    const currentAuth = auth
+    if (!currentAuth) return
+    const redirectPending = hasPendingGoogleRedirect()
+    void getRedirectResult(currentAuth).then(result => {
+      clearGoogleRedirectMarker()
       if (result) {
         setAccount(result.user); setUid(result.user.uid)
         setMessage('Вход через Google выполнен.')
+      } else if (redirectPending && (!currentAuth.currentUser || currentAuth.currentUser.isAnonymous)) {
+        setMessage('Google вернул страницу, но Firebase не восстановил вход. Проверьте callback-домен в настройках Vercel и Google OAuth.')
       }
-    }).catch(error => setMessage(errorText(error)))
+    }).catch(error => {
+      clearGoogleRedirectMarker()
+      setMessage(errorText(error))
+    })
   }, [])
 
   useEffect(() => {
@@ -109,8 +129,9 @@ export default function App() {
       return next
     })
   }
-  async function join() {
-    const code = joinCode.trim().toUpperCase()
+  async function joinByCode(value: string) {
+    const code = value.trim().toUpperCase()
+    setJoinCode(code)
     if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) { setMessage('Введите пятизначный код комнаты.'); return }
     setBusy(true); setMessage('')
     try {
@@ -118,8 +139,27 @@ export default function App() {
       const playerId = (await ensureIdentity()).uid
       setUid(playerId)
       await joinRoom(code, { id: playerId, slot: 'guest', name: nick, role: null, ready: false, connected: true, joinedAt: Date.now() })
+      const url = new URL(window.location.href)
+      if (url.searchParams.get('room')?.toUpperCase() === code) {
+        url.searchParams.delete('room')
+        window.history.replaceState({}, '', url)
+      }
       setRoomCode(code); setScreen('lobby')
     } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
+  }
+  async function join() { await joinByCode(joinCode) }
+  async function copyInviteLink() {
+    if (!room) return
+    const inviteUrl = new URL(window.location.href)
+    inviteUrl.search = ''
+    inviteUrl.hash = ''
+    inviteUrl.searchParams.set('room', room.code)
+    try {
+      await navigator.clipboard.writeText(inviteUrl.toString())
+      setMessage('Ссылка-приглашение скопирована.')
+    } catch {
+      setMessage(`Скопируй ссылку-приглашение: ${inviteUrl.toString()}`)
+    }
   }
   async function role(value: Role) {
     if (!room || !me) return
@@ -209,7 +249,7 @@ export default function App() {
         <div className="home-foot"><span><b>01</b> / 02 AGENTS REQUIRED</span><span>NO SYSTEM IS SAFE</span><span>© H//P — 2026</span></div>
       </section>}
 
-      {screen === 'lobby' && room && <section className="lobby screen-in"><div className="screen-title"><div><span className="section-kicker">// MULTIPLAYER HANDSHAKE</span><h1>Комната <span>ожидания</span></h1></div><button className="back-button" onClick={back}>← В меню</button></div>{!firebaseConfigured && <div className="demo-notice">◎ DEMO MODE <span>Комната работает локально. Для второго устройства настройте Firebase RTDB.</span></div>}<div className="lobby-grid"><div className="room-card"><span className="section-kicker">КОД ДОСТУПА</span><div className="room-code">{room.code.split('').map((c, i) => <span key={i}>{c}</span>)}</div><p>Отправьте код напарнику, чтобы соединиться.</p><button className="copy-button" onClick={() => { void navigator.clipboard?.writeText(room.code); setMessage('Код комнаты скопирован.') }}>▣ Скопировать код</button><div className="room-signal"><span className="live-dot"/> КАНАЛ ОТКРЫТ <span>ОЖИДАЕМ ПОДКЛЮЧЕНИЯ</span></div></div><div className="roster-card"><div className="roster-head"><span className="section-kicker">АГЕНТЫ В СЕТИ</span><span>{players.filter(p => p.connected).length} / 2</span></div>{players.map(p => <div className="player-row" key={p.id}><div className={`player-avatar ${p.role ?? ''}`}>{p.role ? initials(p.role) : '??'}</div><div className="player-details"><b>{p.name}{p.id === uid && ' (ВЫ)'}</b><span>{p.role ? p.role.toUpperCase() : 'РОЛЬ НЕ ВЫБРАНА'}</span></div><span className={`connection ${p.connected ? 'online' : ''}`}><i/>{p.connected ? 'В СЕТИ' : 'ОЖИДАНИЕ'}</span><span className={`ready-pill ${p.ready ? 'is-ready' : ''}`}>{p.ready ? 'ГОТОВ' : 'НЕ ГОТОВ'}</span>{p.slot === 'guest' && room.hostId === uid && firebaseConfigured && <button className="kick-button" disabled={busy} onClick={() => void kick(p)} aria-label={`Удалить ${p.name} из лобби`}>КИК</button>}</div>)}<div className="role-picker"><span className="section-kicker">ВЫБЕРИТЕ ПОЗИЦИЮ</span><div className="role-options"><button className={me?.role === 'operator' ? 'selected' : ''} onClick={() => void role('operator')}><span>OP</span><b>Operator</b><small>Документация и протоколы</small></button><button className={me?.role === 'hacker' ? 'selected' : ''} onClick={() => void role('hacker')}><span>HK</span><b>Hacker</b><small>Терминал и системный доступ</small></button></div></div><div className="lobby-actions"><button className={`ready-button ${me?.ready ? 'confirmed' : ''}`} onClick={() => void ready()}>{me?.ready ? '✓ ГОТОВ' : 'ПОДТВЕРДИТЬ ГОТОВНОСТЬ'}</button><button className="start-button" disabled={busy || room.hostId !== uid || (firebaseConfigured && !(players.length === 2 && players.every(p => p.ready && p.role) && new Set(players.map(p => p.role)).size === 2)) || (!firebaseConfigured && !me?.ready)} onClick={() => void start()}>НАЧАТЬ СЕССИЮ <span>→</span></button></div></div></div>{message && <p className="toast">{message}</p>}<div className="lobby-foot">{room.mission} <span>·</span> WAITING FOR AUTHORIZATION <span>·</span> {stamp()}</div></section>}
+      {screen === 'lobby' && room && <section className="lobby screen-in"><div className="screen-title"><div><span className="section-kicker">// MULTIPLAYER HANDSHAKE</span><h1>Комната <span>ожидания</span></h1></div><button className="back-button" onClick={back}>← В меню</button></div>{!firebaseConfigured && <div className="demo-notice">◎ DEMO MODE <span>Комната работает локально. Для второго устройства настройте Firebase RTDB.</span></div>}<div className="lobby-grid"><div className="room-card"><span className="section-kicker">КОД ДОСТУПА</span><div className="room-code">{room.code.split('').map((c, i) => <span key={i}>{c}</span>)}</div><p>Отправьте код напарнику, чтобы соединиться.</p><button className="copy-button" onClick={() => { void navigator.clipboard?.writeText(room.code); setMessage('Код комнаты скопирован.') }}>▣ Скопировать код</button><button className="copy-button invite-button" onClick={() => void copyInviteLink()}>↗ Скопировать ссылку-приглашение</button><div className="room-signal"><span className="live-dot"/> КАНАЛ ОТКРЫТ <span>ОЖИДАЕМ ПОДКЛЮЧЕНИЯ</span></div></div><div className="roster-card"><div className="roster-head"><span className="section-kicker">АГЕНТЫ В СЕТИ</span><span>{players.filter(p => p.connected).length} / 2</span></div>{players.map(p => <div className="player-row" key={p.id}><div className={`player-avatar ${p.role ?? ''}`}>{p.role ? initials(p.role) : '??'}</div><div className="player-details"><b>{p.name}{p.id === uid && ' (ВЫ)'}</b><span>{p.role ? p.role.toUpperCase() : 'РОЛЬ НЕ ВЫБРАНА'}</span></div><span className={`connection ${p.connected ? 'online' : ''}`}><i/>{p.connected ? 'В СЕТИ' : 'ОЖИДАНИЕ'}</span><span className={`ready-pill ${p.ready ? 'is-ready' : ''}`}>{p.ready ? 'ГОТОВ' : 'НЕ ГОТОВ'}</span>{p.slot === 'guest' && room.hostId === uid && firebaseConfigured && <button className="kick-button" disabled={busy} onClick={() => void kick(p)} aria-label={`Удалить ${p.name} из лобби`}>КИК</button>}</div>)}<div className="role-picker"><span className="section-kicker">ВЫБЕРИТЕ ПОЗИЦИЮ</span><div className="role-options"><button className={me?.role === 'operator' ? 'selected' : ''} onClick={() => void role('operator')}><span>OP</span><b>Operator</b><small>Документация и протоколы</small></button><button className={me?.role === 'hacker' ? 'selected' : ''} onClick={() => void role('hacker')}><span>HK</span><b>Hacker</b><small>Терминал и системный доступ</small></button></div></div><div className="lobby-actions"><button className={`ready-button ${me?.ready ? 'confirmed' : ''}`} onClick={() => void ready()}>{me?.ready ? '✓ ГОТОВ' : 'ПОДТВЕРДИТЬ ГОТОВНОСТЬ'}</button><button className="start-button" disabled={busy || room.hostId !== uid || (firebaseConfigured && !(players.length === 2 && players.every(p => p.ready && p.role) && new Set(players.map(p => p.role)).size === 2)) || (!firebaseConfigured && !me?.ready)} onClick={() => void start()}>НАЧАТЬ СЕССИЮ <span>→</span></button></div></div></div>{message && <p className="toast">{message}</p>}<div className="lobby-foot">{room.mission} <span>·</span> WAITING FOR AUTHORIZATION <span>·</span> {stamp()}</div></section>}
 
       {screen === 'mission' && room && me?.role && <section className={`mission screen-in ${hacker ? 'hacker-mode' : 'operator-mode'}`}><div className="mission-top"><div className="mission-identity"><span className="role-icon">{initials(me.role)}</span><span><small>АКТИВНЫЙ АГЕНТ</small><b>{me.role.toUpperCase()}</b></span></div><div className="mission-center"><span className="live-dot"/> ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ <i/> {room.code}</div><button className="back-button" onClick={back}>ЗАВЕРШИТЬ СЕАНС ×</button></div><div className="mission-layout"><aside className="side-rail"><span>H//P</span><i className="rail-active">⌂</i><i>▤</i><i>⌘</i><i>◉</i><div/><small>{me.role === 'operator' ? 'OPS' : 'SYS'}</small></aside>{hacker ? <HackerView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoIntel={demoIntel} readableMode={readableMode} canAdvance={room.hostId === uid} busy={busy} onAdvance={advanceMission}/> : <OperatorView room={room} player={me} partner={players.find(p => p.id !== uid)} demoMission={demoMission} demoManual={demoManual} readableMode={readableMode} canAdvance={room.hostId === uid} busy={busy} onAdvance={advanceMission}/>}</div><div className="mission-statusbar"><span>MISSION: {room.mission}</span><span><i className="live-dot"/> LINK STABLE</span><span>UPTIME 00:00:42</span></div></section>}
     </main>

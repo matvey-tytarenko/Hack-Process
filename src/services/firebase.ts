@@ -23,7 +23,13 @@ export async function signInWithGoogle(): Promise<User | null> {
   } catch (error) {
     const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
     if (code === 'auth/popup-blocked') {
-      await signInWithRedirect(auth, provider)
+      try { sessionStorage.setItem('hp-google-redirect-pending', 'true') } catch { /* The redirect can still proceed without this notice marker. */ }
+      try {
+        await signInWithRedirect(auth, provider)
+      } catch (redirectError) {
+        try { sessionStorage.removeItem('hp-google-redirect-pending') } catch { /* Ignore unavailable session storage. */ }
+        throw redirectError
+      }
       return null
     }
     if (code === 'auth/operation-not-allowed') {

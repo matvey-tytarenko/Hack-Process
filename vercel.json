@@ -1,1 +1,1 @@
-{"rewrites":[{"source":"/(.*)","destination":"/index.html"}]}
+{"rewrites":[{"source":"/__/auth/:path*","destination":"https://hack-protocol.firebaseapp.com/__/auth/:path*"},{"source":"/__/firebase/init.json","destination":"https://hack-protocol.firebaseapp.com/__/firebase/init.json"},{"source":"/(.*)","destination":"/index.html"}]}
